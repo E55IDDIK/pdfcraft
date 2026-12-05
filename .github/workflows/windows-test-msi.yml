@@ -1,0 +1,44 @@
+name: Windows x64 test MSI
+
+on:
+  push:
+    branches: [feat/v0.23.2-office-explorer]
+
+permissions:
+  contents: read
+
+jobs:
+  msi:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "8"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "6.0.x"
+      - name: Install build prerequisites
+        shell: pwsh
+        run: |
+          rustup update stable
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup default stable
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP/wix"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/wix" >> $env:GITHUB_PATH
+      - name: Build and validate x64 MSI
+        shell: pwsh
+        run: pwsh -NoProfile -File ./packaging/windows/package.ps1 -Arch x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdfcraft-windows-x64-test-msi
+          path: dist/release/*-windows-x64.msi
+          if-no-files-found: error

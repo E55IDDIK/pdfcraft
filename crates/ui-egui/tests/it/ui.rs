@@ -1415,7 +1415,7 @@ fn a_folder_dropped_on_the_combine_tab_adds_its_pdfs() {
     h.run_steps(2);
     let folder: egui::DroppedFileHandle = std::sync::Arc::new(Dropped { path: dir.clone(), bytes: Vec::new() });
     support::input::drop_files(&mut h, [folder]);
-    h.run_steps(3);
+    support::wait_until(&mut h, "the folder's Combine files", |app| app.combine_draft.len() >= 2);
     let _ = std::fs::remove_dir_all(&dir);
     let names: Vec<_> = h.state().combine_draft.iter().map(|f| f.name.clone()).collect();
     assert_eq!(names, ["two.pdf", "one.pdf"], "subfolders included, in path order");
@@ -1580,24 +1580,22 @@ fn files_and_quit_from_the_operating_system() {
 fn files_to_combine_from_the_operating_system() {
     let dir = std::env::temp_dir().join(format!("pdfcraft-os-combine-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let paths: Vec<std::path::PathBuf> = ["one.pdf", "two.pdf"]
-        .iter()
-        .map(|n| {
-            let p = dir.join(n);
-            std::fs::write(&p, FIXTURE).unwrap();
-            p
-        })
-        .collect();
+    let pdf = dir.join("one.pdf");
+    std::fs::write(&pdf, FIXTURE).unwrap();
+    let png = dir.join("two.png");
+    image::RgbImage::from_pixel(20, 20, image::Rgb([90, 120, 200])).save(&png).unwrap();
     let (mut h, sender) = intake_harness();
-    sender.open_for(vec![paths[0].clone()], "combine");
+    sender.open_for(vec![pdf, dir.join("missing.pptx")], "combine");
     h.run_steps(3);
     assert!(h.state().combine_showing(), "the Combine files tab shows");
     assert!(h.state().views.is_empty(), "nothing opens as a document");
-    sender.open_for(vec![paths[1].clone()], "combine");
-    h.run_steps(3);
+    sender.open_for(vec![png], "combine");
+    support::wait_until(&mut h, "both Explorer Combine requests", |app| app.combine_draft.len() >= 3);
     let _ = std::fs::remove_dir_all(&dir);
     let names: Vec<_> = h.state().combine_draft.iter().map(|f| f.name.clone()).collect();
-    assert_eq!(names, ["one.pdf", "two.pdf"], "each launch's file joins the list, in order");
+    assert_eq!(names, ["one.pdf", "missing.pptx", "two.png"], "each launch's files join the list in arrival order");
+    assert!(h.state().combine_draft[1].problem.is_some(), "the unreadable file has an error");
+    assert_eq!(h.state().combine_draft[2].pages, 1, "the image became a PDF page");
     assert!(h.state().combine_showing() && h.state().views.is_empty());
 }
 

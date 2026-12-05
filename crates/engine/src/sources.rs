@@ -16,7 +16,7 @@ pub struct Combined {
 }
 
 /// Convert the Office document `bytes` named `name` (Word, Excel, PowerPoint, OpenDocument,
-/// RTF) to PDF with an installed LibreOffice, and check the result opens. It runs a separate
+/// RTF) to PDF with an installed desktop converter, and check the result opens. It runs a separate
 /// process for seconds, so callers keep it off the frame thread. Desktop only: on the web it
 /// returns an error.
 pub fn office_to_pdf(name: &str, bytes: &Arc<Vec<u8>>) -> Result<Arc<Vec<u8>>, EditError> {

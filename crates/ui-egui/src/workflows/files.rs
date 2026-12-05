@@ -76,7 +76,18 @@ fn picker_request(purpose: FilePurpose, multiple: bool) -> PickRequest {
     match purpose {
         FilePurpose::TextFont { .. } => request.filter("TrueType / OpenType font", &["ttf", "otf"]),
         FilePurpose::RedactWords => request.filter(tl!("Text"), &["txt"]),
-        FilePurpose::CreateMultiple | FilePurpose::CreateMultipleSeparate | FilePurpose::InsertPages | FilePurpose::Combine => {
+        FilePurpose::Combine => {
+            #[cfg(not(target_arch = "wasm32"))]
+            let all: Vec<&str> =
+                std::iter::once("pdf").chain(pdfcraft_engine::CONVERTIBLE).chain(pdfcraft_engine::OFFICE_EXTENSIONS.iter().copied()).collect();
+            #[cfg(not(target_arch = "wasm32"))]
+            let request = request.filter(tl!("PDF, images, text and Office documents"), &all);
+            #[cfg(target_arch = "wasm32")]
+            let request =
+                request.filter(tl!("PDF, images and text"), &std::iter::once("pdf").chain(pdfcraft_engine::CONVERTIBLE).collect::<Vec<_>>());
+            request.filter("PDF", &["pdf"])
+        }
+        FilePurpose::CreateMultiple | FilePurpose::CreateMultipleSeparate | FilePurpose::InsertPages => {
             let all: Vec<&str> = std::iter::once("pdf").chain(pdfcraft_engine::CONVERTIBLE).collect();
             request.filter(tl!("PDF, images and text"), &all).filter("PDF", &["pdf"])
         }
@@ -140,6 +151,62 @@ fn name_of(path: &std::path::Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file.pdf".into())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) enum CombineInput {
+    Paths(Vec<std::path::PathBuf>),
+    Contents(Vec<crate::combine_ui::Incoming>),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl CombineInput {
+    fn prepare(self) -> Vec<crate::combine_ui::Incoming> {
+        use crate::combine_ui::Incoming;
+        let files: Box<dyn Iterator<Item = Incoming>> = match self {
+            Self::Contents(files) => Box::new(files.into_iter()),
+            Self::Paths(paths) => Box::new(paths.into_iter().map(|path| {
+                let name = name_of(&path);
+                let modified = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok();
+                let mut file = match read_combine_path(&path) {
+                    Ok(bytes) => Incoming::new(name, bytes),
+                    Err(error) => Incoming { import_error: Some(error.to_string()), ..Incoming::new(name, Vec::new()) },
+                };
+                file.modified = modified;
+                file
+            })),
+        };
+        files
+            .map(|mut file| {
+                if matches!(pdfcraft_engine::source_kind(&file.name, &file.bytes), Some(pdfcraft_engine::SourceKind::Office)) {
+                    match pdfcraft_engine::office_to_pdf(&file.name, &file.bytes) {
+                        Ok(pdf) => file.bytes = pdf,
+                        Err(error) => {
+                            file.bytes = Arc::default();
+                            file.import_error = Some(error.to_string());
+                        }
+                    }
+                }
+                file
+            })
+            .collect()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_combine_path(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    const MAX_INPUT: u64 = 512 * 1024 * 1024;
+    let file = std::fs::File::open(path)?;
+    if file.metadata()?.len() > MAX_INPUT {
+        return Err(std::io::Error::other("the file exceeds 512 MiB"));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_INPUT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_INPUT {
+        return Err(std::io::Error::other("the file exceeds 512 MiB"));
+    }
+    Ok(bytes)
+}
+
 /// A picked file's name and bytes, read through the host's file service as every pick is, or its
 /// name and why it can't be read.
 #[cfg(not(target_arch = "wasm32"))]
@@ -157,6 +224,40 @@ pub(crate) fn dropped_name(f: &OsFile) -> String {
 }
 
 impl PdfCraftApp {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn queue_combine(&mut self, input: CombineInput) {
+        self.open_combine_tab();
+        self.pending_combines.push_back(input);
+        self.poll_combine_imports();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn poll_combine_imports(&mut self) {
+        if let Some(done) = self.combine_imports.try_recv()
+            && done.key == self.combine_import_generation
+        {
+            self.stage_combine_results(done.result);
+        }
+        let counts = self.combine_imports.counts();
+        if counts.queued + counts.running + counts.finished == 0
+            && let Some(input) = self.pending_combines.pop_front()
+        {
+            self.combine_imports.submit(self.combine_import_generation, craft::host::queue::Priority::BACKGROUND, move |_| input.prepare());
+        } else if counts.queued > 0 {
+            self.combine_imports.resume();
+        }
+    }
+
+    pub(crate) fn combine_import_pending(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let counts = self.combine_imports.counts();
+            !self.pending_combines.is_empty() || counts.queued + counts.running + counts.finished > 0
+        }
+        #[cfg(target_arch = "wasm32")]
+        false
+    }
+
     /// Ask for files to add to the Combine files list (its Add files… button).
     pub fn combine_dialog(&mut self) {
         self.pick_files(FilePurpose::Combine, true);
@@ -220,6 +321,12 @@ impl PdfCraftApp {
         if matches!(purpose, FilePurpose::DigitalId | FilePurpose::SignGraphic | FilePurpose::SignedCopy) {
             return;
         }
+        if purpose == FilePurpose::Combine {
+            if !paths.is_empty() {
+                self.queue_combine(CombineInput::Paths(paths.to_vec()));
+            }
+            return;
+        }
         if purpose == FilePurpose::CreateMultiple {
             // Each file is read when its turn comes, so the selection's bytes are not all held at once.
             if !paths.is_empty() {
@@ -238,7 +345,6 @@ impl PdfCraftApp {
             return;
         }
         let mut files = Vec::new();
-        let mut modified = Vec::new();
         for p in paths {
             let name = name_of(p);
             if purpose == FilePurpose::RedactWords && std::fs::metadata(p).is_ok_and(|m| m.len() > crate::redact_ui::MAX_WORD_LIST_BYTES as u64) {
@@ -262,22 +368,11 @@ impl PdfCraftApp {
                     return;
                 }
             }
-            modified.push(std::fs::metadata(p).and_then(|m| m.modified()).ok());
         }
         if files.is_empty() {
             return;
         }
-        // Combine files lists when each file was last modified.
-        if purpose == FilePurpose::Combine {
-            let incoming = files
-                .into_iter()
-                .zip(modified)
-                .map(|((name, bytes), modified)| crate::combine_ui::Incoming { name, bytes: Arc::new(bytes), modified, note: None, open_doc: None })
-                .collect();
-            self.stage_combine_with(incoming);
-        } else {
-            self.use_files(ctx, purpose, files);
-        }
+        self.use_files(ctx, purpose, files);
     }
 
     /// Ask for the folder the separate PDFs go to, then convert `sources` into it. Where there
@@ -405,7 +500,19 @@ impl PdfCraftApp {
                     }
                 }
             }
-            FilePurpose::Combine => self.stage_combine(files),
+            FilePurpose::Combine => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.combine_import_pending()
+                    || files
+                        .iter()
+                        .any(|(name, bytes)| matches!(pdfcraft_engine::source_kind(name, bytes), Some(pdfcraft_engine::SourceKind::Office)))
+                {
+                    let incoming = files.into_iter().map(|(name, bytes)| crate::combine_ui::Incoming::new(name, bytes)).collect();
+                    self.queue_combine(CombineInput::Contents(incoming));
+                    return;
+                }
+                self.stage_combine(files);
+            }
             FilePurpose::InsertPages => self.insert_files(ctx, files),
             FilePurpose::ReplacePages => {
                 if let Some((name, bytes)) = files.into_iter().next() {

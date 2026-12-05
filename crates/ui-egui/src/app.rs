@@ -269,6 +269,8 @@ impl PdfCraftApp {
             scan_cleans: queue(&host, &wake, "pdfcraft-scan-clean"),
             export_jobs: queue(&host, &wake, "pdfcraft-export"),
             font_scan: queue(&host, &wake, "pdfcraft-font-scan"),
+            #[cfg(not(target_arch = "wasm32"))]
+            combine_imports: queue(&host, &wake, "pdfcraft-combine-import"),
             print_tasks: print_ui::PrintTasks::new(host.jobs_shared().clone(), wake.clone()),
             host,
             host_date_language: None,
@@ -465,6 +467,10 @@ impl PdfCraftApp {
             combine_draft: Vec::new(),
             combine_conflicts: Default::default(),
             combine_tab: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            pending_combines: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            combine_import_generation: 0,
             combine_columns: Default::default(),
             combine_view: Default::default(),
             combine_zoom: 1.0,
@@ -817,6 +823,8 @@ impl PdfCraftApp {
         self.process_picks(ctx);
         // PLAN: assumed PdfCraftApp::open_intake(&mut self, &egui::Context), which opens what the intake holds (pdf-shell-w13).
         self.open_intake(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_combine_imports();
         self.present_portfolios(ctx);
         if let Some((_, id)) = self.active_ids() {
             let out = self.session.take_js_output(id);

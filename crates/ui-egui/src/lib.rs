@@ -632,6 +632,12 @@ pub struct PdfCraftApp {
     pub combine_conflicts: combine_ui::ConflictPreview,
     /// The Combine files tab: whether it is open, shown, its selection and undo history.
     pub combine_tab: combine_ui::CombineTab,
+    #[cfg(not(target_arch = "wasm32"))]
+    combine_imports: Queue<u64, Vec<combine_ui::Incoming>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pending_combines: std::collections::VecDeque<workflows::files::CombineInput>,
+    #[cfg(not(target_arch = "wasm32"))]
+    combine_import_generation: u64,
     /// The Combine files table's column order and widths (kept in the settings).
     pub combine_columns: craft::ui::contract::ColumnLayout,
     /// Combine files as thumbnails or as the table (kept in the settings).

@@ -31,7 +31,11 @@ Every function returns a `pdfcraft_cos::Document`; the caller writes it.
 Office documents (`office.rs`) are the exception: PdfCraft doesn't read Word, Excel, PowerPoint,
 OpenDocument or RTF itself. `is_office(name, bytes)` recognises them (an `OFFICE_EXTENSIONS`
 name and an OLE, ZIP or RTF signature; `source_kind` reports `SourceKind::Office`), and
-`office_to_pdf(name, bytes)` returns PDF bytes made by an installed LibreOffice, run headless as
+`office_to_pdf(name, bytes)` returns PDF bytes from an installed desktop converter. Windows
+launches a PdfCraft helper for Word (.doc, .docx) and PowerPoint (.ppt, .pptx), with macros
+disabled. It closes the document it opened without quitting the Office application.
+LibreOffice is used for other formats, as a fallback, or when `PDFCRAFT_SOFFICE` is set.
+LibreOffice runs headless as
 a separate process: a private temporary folder (owner-only on Unix; the document is always
 `document.<ext>` there, never its own name), a fresh profile with macros disabled, untrusted
 links blocked and Writer and Calc set never to update linked content (sections, files, external

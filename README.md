@@ -480,11 +480,12 @@ Windows doesn't offer the portable copy as a default PDF app on its own, since i
 
 The MSI installs for your account only by default, without administrator privileges. Choose
 "Everyone on this computer" on its first page, or pass `ALLUSERS=1` from an elevated terminal, to install
-for all users. It adds "Edit with PdfCraft"
-and "Combine files in PdfCraft" (select several PDFs: they land in the Combine files tab of the
-running PdfCraft) to the right-click menu of PDF files and "Create PDF with PdfCraft…" to the right-click menu of
-images (.png .jpg .jpeg .tif .tiff .gif .bmp .jp2 .j2k .jpx) in File Explorer (on Windows 11, under
-"Show more options"), without changing which app opens them by default. For unattended deployment
+for all users. In File Explorer, **Edit with PdfCraft** opens PDFs. **Combine files in PdfCraft**
+sends files to the Combine tab, where you can reorder them before merging. The installer registers
+the action for PDFs, supported images, and Word and PowerPoint files. **Create PDF with PdfCraft…** opens a single image or Word or
+PowerPoint file as a new PDF. On Windows 11 these actions are under **Show more options**. They
+leave file defaults unchanged. Windows conversion can use installed desktop Word and PowerPoint
+for .doc, .docx, .ppt and .pptx, with LibreOffice also supported. For unattended deployment
 without a desktop shortcut (add `ALLUSERS=1`, from an elevated terminal, for an all-users install):
 
 ```powershell
@@ -494,7 +495,7 @@ msiexec /i "pdfcraft-<ver>-windows-x64.msi" /qn /norestart INSTALLDESKTOPSHORTCU
 | Property | `=0` leaves out |
 |---|---|
 | `INSTALLDESKTOPSHORTCUT` | the desktop shortcut |
-| `INSTALLPDFCONTEXTMENU` | "Edit with PdfCraft" and "Combine files in PdfCraft" on PDF files |
+| `INSTALLPDFCONTEXTMENU` | Edit for PDFs, Combine for PDFs, images and supported Office files, and Create PDF for Office files |
 | `INSTALLIMAGECONTEXTMENU` | "Create PDF with PdfCraft…" on images |
 
 All three are on for a first install. An upgrade keeps what the installed version has: a shortcut

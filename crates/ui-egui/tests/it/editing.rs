@@ -1809,14 +1809,14 @@ fn a_folder_adds_its_pdfs_images_and_text_in_order_and_optionally_its_subfolders
     h.run_steps(2);
     queue_pick(&[dir.as_path()]);
     h.get_by_label("Add folder…").click();
-    h.run_steps(4);
+    crate::support::wait_until(&mut h, "the folder's Combine files", |app| app.combine_draft.len() >= 3);
     assert_eq!(combine_names(&h), ["notes.txt", "page2.PDF", "page10.pdf"], "numbers by value");
     // The toolbar's menu: the folder and its subfolders, as one undo step.
     queue_pick(&[dir.as_path()]);
     h.get_by_label("More ways to add files").click();
     h.run_steps(2);
     h.get_by_label("Add folder and subfolders…").click();
-    h.run_steps(4);
+    crate::support::wait_until(&mut h, "the folder and subfolders' Combine files", |app| app.combine_draft.len() >= 7);
     assert_eq!(combine_names(&h), ["notes.txt", "page2.PDF", "page10.pdf", "notes.txt", "page2.PDF", "page10.pdf", "inner.pdf"]);
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(2);

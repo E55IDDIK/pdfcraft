@@ -276,6 +276,23 @@ $combineCommand = Read-Row ('SELECT `Value`, `Component_` FROM `Registry` WHERE 
 Assert-Equal $combineCommand[0] '"[#PdfcraftExe]" --combine "%1"' 'Combine verb command'
 Assert-Equal $combineCommand[1] 'PdfcraftPdfContextMenu' 'Combine verb command component'
 
+foreach ($ext in 'png','jpg','jpeg','tif','tiff','gif','bmp','jp2','j2k','jpx','doc','docx','ppt','pptx') {
+  $key = 'Software\Classes\SystemFileAssociations\.' + $ext + '\shell\PdfCraft.Combine'
+  $command = Read-Row ('SELECT `Value`, `Component_`, `Root` FROM `Registry` WHERE `Key` = ''' + $key + '\command''') 3
+  Assert-Equal $command[0] '"[#PdfcraftExe]" --combine "%1"' "$ext Combine command"
+  Assert-Equal $command[1] 'PdfcraftPdfContextMenu' "$ext Combine component"
+  Assert-Equal $command[2] '-1' "$ext Combine install scope"
+  $selection = Read-Row ('SELECT `Value` FROM `Registry` WHERE `Key` = ''' + $key + ''' AND `Name` = ''MultiSelectModel''') 1
+  Assert-Equal $selection[0] 'Document' "$ext Combine multi-selection"
+}
+foreach ($ext in 'doc','docx','ppt','pptx') {
+  $key = 'Software\Classes\SystemFileAssociations\.' + $ext + '\shell\PdfCraft.CreatePdf'
+  $command = Read-Row ('SELECT `Value`, `Component_`, `Root` FROM `Registry` WHERE `Key` = ''' + $key + '\command''') 3
+  Assert-Equal $command[0] '"[#PdfcraftExe]" "%1"' "$ext Create PDF command"
+  Assert-Equal $command[1] 'PdfcraftPdfContextMenu' "$ext Create PDF component"
+  Assert-Equal $command[2] '-1' "$ext Create PDF install scope"
+}
+
 # Install folder (#1139): the welcome dialog's "Install to" row (a PathEdit, and Browse… into a
 # native folder browser) changes the folder install-policy.wxi chose for the scope. Its secure
 # property, the recorded folder and the restore on update are check-install-policy.ps1's.

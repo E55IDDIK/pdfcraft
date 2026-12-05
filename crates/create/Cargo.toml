@@ -29,6 +29,9 @@ encoding_rs = "0.8"
 # group, soffice.bin included, without unsafe code.
 rustix = { version = "1", features = ["process"] }
 
+[target.'cfg(windows)'.dependencies]
+winsafe = { version = "0.0.29", features = ["oleaut"] }
+
 [dev-dependencies]
 # An independent CCITT decoder, to check Create PDF's Group 4 images.
 hayro-ccitt.workspace = true

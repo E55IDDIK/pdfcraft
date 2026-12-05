@@ -1,12 +1,17 @@
 //! Office documents (Word, Excel, PowerPoint, OpenDocument, RTF) to PDF through an installed
-//! LibreOffice, run as a separate process: the "LibreOffice sidecar" of
-//! `docs/file-format-parity.md`. PdfCraft never parses these formats itself.
+//! desktop converter. Windows can use Microsoft Word or PowerPoint for their native formats.
+//! LibreOffice supports the remaining formats and platforms.
 //!
 //! Detection ([`is_office`]) is pure and works everywhere. Conversion ([`office_to_pdf`]) runs
 //! only on desktop builds: each run gets its own temporary folder and a fresh LibreOffice
 //! profile with macros and untrusted links turned off, and is stopped after [`TIMEOUT`].
 
 use crate::CreateError;
+
+#[cfg(windows)]
+mod microsoft;
+#[cfg(windows)]
+pub use microsoft::run_office_helper;
 
 /// File extensions of the Office documents converted through LibreOffice.
 pub const OFFICE_EXTENSIONS: &[&str] = &[
@@ -48,9 +53,23 @@ pub fn office_to_pdf(name: &str, _bytes: &[u8]) -> Result<Vec<u8>, CreateError> 
     Err(CreateError::Office(format!("{name}: Office documents open only in the desktop app, which converts them with LibreOffice")))
 }
 
-/// Convert the Office document `bytes` named `name` to PDF bytes with LibreOffice.
+/// Convert the Office document `bytes` named `name` to PDF bytes.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn office_to_pdf(name: &str, bytes: &[u8]) -> Result<Vec<u8>, CreateError> {
+    #[cfg(windows)]
+    if microsoft::HELPER_AVAILABLE.load(std::sync::atomic::Ordering::Relaxed)
+        && is_office(name, bytes)
+        && let Some(ext @ ("doc" | "docx" | "ppt" | "pptx")) = office_extension(name)
+        && std::env::var_os("PDFCRAFT_SOFFICE").is_none_or(|path| path.is_empty())
+    {
+        return match microsoft::convert(name, ext, bytes) {
+            Ok(pdf) => Ok(pdf),
+            Err(error) => match native::libreoffice() {
+                Some(program) => native::convert_with(&program, name, bytes, TIMEOUT),
+                None => Err(error),
+            },
+        };
+    }
     let program = native::libreoffice().ok_or_else(|| {
         CreateError::Office(format!(
             "{name}: opening Word, Excel and PowerPoint files needs LibreOffice, which isn't installed (get it free from libreoffice.org)"

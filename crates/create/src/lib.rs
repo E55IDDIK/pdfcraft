@@ -16,6 +16,8 @@ pub use upright_image::jpeg_exif_orientation;
 mod office;
 #[cfg(not(target_arch = "wasm32"))]
 pub use office::libreoffice;
+#[cfg(windows)]
+pub use office::run_office_helper;
 pub use office::{OFFICE_EXTENSIONS, is_office, office_to_pdf};
 use pdfcraft_fonts::wrap_with;
 use text_font::TextFont;
@@ -26,7 +28,7 @@ pub enum CreateError {
     Image(String, String),
     #[error("{0}")]
     Invalid(String),
-    /// An Office document LibreOffice couldn't convert, or LibreOffice isn't installed.
+    /// An Office document could not be converted by an installed desktop converter.
     #[error("{0}")]
     Office(String),
 }

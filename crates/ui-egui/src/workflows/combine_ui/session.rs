@@ -278,6 +278,11 @@ impl PdfCraftApp {
 
     /// Close the Combine files tab and forget its list; the last document shows, if any.
     pub fn close_combine_tab(&mut self, ctx: &egui::Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.pending_combines.clear();
+            self.combine_import_generation = self.combine_import_generation.wrapping_add(1);
+        }
         let showing = self.combine_showing();
         crate::combine_grid::release_thumbnails(ctx, &self.combine_tab);
         // (Revisions keep counting: a drag begun before can never match a list made after.)
@@ -301,17 +306,35 @@ impl PdfCraftApp {
         let (taken, refused): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| takes(&f.name, &f.bytes));
         if !refused.is_empty() {
             let names: Vec<&str> = refused.iter().map(|f| f.name.as_str()).collect();
-            self.notify_fmt("Not added: {names}. Combine takes PDFs, images and text files.", &[("names", &names.join(", "))]);
+            let message = if cfg!(target_arch = "wasm32") {
+                "Not added: {names}. Combine takes PDFs, images and text files."
+            } else {
+                "Not added: {names}. Combine takes PDFs, images, text and Office documents."
+            };
+            self.notify_fmt(message, &[("names", &names.join(", "))]);
         }
         if !taken.is_empty() {
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.combine_import_pending()
+                || taken.iter().any(|f| matches!(pdfcraft_engine::source_kind(&f.name, &f.bytes), Some(pdfcraft_engine::SourceKind::Office)))
+            {
+                self.queue_combine(crate::workflows::files::CombineInput::Contents(taken));
+                return;
+            }
             self.stage_combine_with(taken);
         }
     }
 
     /// Add files to the Combine files list, with what can be known about them up front.
     pub(crate) fn stage_combine_with(&mut self, files: Vec<Incoming>) {
+        self.stage_combine_results(files);
+        self.open_combine_tab();
+    }
+
+    /// Stage a completed import without taking focus back from another tab.
+    pub(crate) fn stage_combine_results(&mut self, files: Vec<Incoming>) {
         let mut added = Vec::new();
-        for Incoming { name, bytes, modified, note, open_doc } in files {
+        for Incoming { name, bytes, modified, note, import_error, open_doc } in files {
             // Images and text files become PDFs as they join the list (#569): from then on they
             // are ordinary files, with pages, thumbnails and page ranges.
             // A file that can't be read joins the list all the same, with why (the Warnings
@@ -324,7 +347,11 @@ impl PdfCraftApp {
                 notes: Vec::new(),
             };
             let source = bytes.clone();
-            let (bytes, assessed) = match self.session.as_pdf_inline(&name, &bytes) {
+            let prepared = match import_error {
+                Some(error) => Err(pdfcraft_engine::EditError::Source(error)),
+                None => self.session.as_pdf_inline(&name, &bytes),
+            };
+            let (bytes, assessed) = match prepared {
                 Ok(pdf) => {
                     let assessed = assess(&pdf, None);
                     (pdf, assessed)
@@ -383,7 +410,6 @@ impl PdfCraftApp {
                 }
             });
         }
-        self.open_combine_tab();
     }
 
     /// Open Unlock…'s password dialog for `rows`.
@@ -512,7 +538,7 @@ impl PdfCraftApp {
             let modified = None;
             let note = doc.dirty.then(|| tl!("Includes unsaved changes").to_string());
             let name = if doc.name.to_ascii_lowercase().ends_with(".pdf") { doc.name.clone() } else { format!("{}.pdf", doc.name) };
-            incoming.push(Incoming { name, bytes: doc.bytes.clone(), modified, note, open_doc: Some(doc.id) });
+            incoming.push(Incoming { name, bytes: doc.bytes.clone(), modified, note, import_error: None, open_doc: Some(doc.id) });
         }
         self.stage_combine_with(incoming);
     }

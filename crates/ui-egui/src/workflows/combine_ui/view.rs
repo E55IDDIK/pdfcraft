@@ -65,7 +65,8 @@ pub(crate) fn page(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let selected: Vec<bool> = app.combine_draft.iter().map(|f| app.combine_tab.selection.contains(&CombineKey::File(f.id))).collect();
     let count = selected.iter().filter(|s| **s).count();
     let pages_picked = app.combine_tab.selection.items.iter().filter(|k| matches!(k, CombineKey::Page(..))).count();
-    let blocker = blocker(&app.combine_draft, &checks);
+    let importing = app.combine_import_pending();
+    let blocker = if importing { Some(tl!("Preparing files for Combine…").to_string()) } else { blocker(&app.combine_draft, &checks) };
     let grid = app.combine_view == CombineView::Grid;
 
     let mut action: Option<RowAction> = None;
@@ -89,6 +90,9 @@ pub(crate) fn page(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
             tl!("Files are combined from top to bottom. Leave Pages empty to take every page.")
         };
         Text::new(hint).show(ui);
+        if importing {
+            Text::new(tl!("Preparing files for Combine…")).show(ui);
+        }
 
         Bar::new(tl!("Combine"), BarKind::Tool).show(ui, |ui, _| {
             add_files(app, ui);
